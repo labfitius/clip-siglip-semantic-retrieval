@@ -1,16 +1,21 @@
-# React + Vite
+# Dual-Model Semantic Retrieval Frontend (CLIP vs SigLIP)
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React + Vite + Tailwind CSS v4 web interface for interactive cross-modal semantic search and live comparative benchmarking between **OpenAI CLIP (ViT-B/32, 512D)** and **Google SigLIP (ViT-B/16-224, 768D)**.
 
-Currently, two official plugins are available:
+## Key Features
+- **Side-by-Side Dual Retrieval:** Compare CLIP and SigLIP top-K results, cosine scores, separation margins, and rank-1 agreement in real time.
+- **Vietnamese-to-English Auto-Translation:** Optional VI→EN query translation pipeline for multilingual NewsSeek queries.
+- **3 Deduplication Modes:** Video Max-Pool (distinct videos), Temporal NMS, and Raw Keyframes.
+- **Query Taxonomy Selector:** Built-in bilingual presets covering Textual KIS, Temporal Alignment, and AVS.
+- **Benchmark Dashboard:** Visual comparison of MS COCO Karpathy Test 5K and NewsSeek 698-video evaluation results.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Development & Build
 
-## React Compiler
+Ensure the FastAPI backend ([`server.py`](../server.py)) is running on `http://127.0.0.1:8000`:
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+```bash
+npm install
+npm run dev      # Start Vite dev server
+npm run build    # Build production bundle into frontend/dist/ (served directly by server.py)
+npm run lint     # Run Oxlint checks
+```

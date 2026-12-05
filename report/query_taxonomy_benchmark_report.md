@@ -83,9 +83,9 @@ Bài toán tìm kiếm tập hợp nhiều video thuộc cùng một chủ đề
 | **AVS_5** | EN | Bão lũ / Nước ngập đường | 10 video | 0.3278 | **12 video** (+20%) | 0.1036 |
 | **AVS_5** | VI | Bão lũ / Nước ngập đường | 10 video | 0.3059 | **12 video** (+20%) | 0.1082 |
 
-#### Phân tích Bản chất Toán học trên AVS:
-* **Hạn chế của InfoNCE Softmax trong AVS**: Quá trình tiền huấn luyện của CLIP sử dụng mẫu số Softmax chuẩn hóa trên toàn batch. Khi nhiều ảnh có cùng chủ đề xuất hiện, Softmax ép mô hình phải chọn một và triệt tiêu các ảnh còn lại. Kết quả là trong bài toán AVS, CLIP thường có xu hướng bị co cụm (Cluster bias), chỉ chọn các khung hình từ một vài video quen thuộc và bỏ sót các video hợp lệ khác.
-* **Ưu thế của Pairwise Sigmoid Loss trong AVS**: SigLIP không có mẫu số cạnh tranh. Mọi video thỏa mãn chủ đề đều được dự đoán độc lập với xác suất cao. Nhờ đó, độ phủ (Coverage) của SigLIP trên các chủ đề thời sự đa dạng duy trì tính cân bằng cao hơn.
+#### Phân tích Hiện tượng trên AVS (Nhóm Truy vấn Tự do vs Grounded):
+* **Hành vi khác biệt theo loại truy vấn:** Ở bảng truy vấn tự do (10 truy vấn EN/VI phía trên), CLIP đạt số lượng distinct videos cao hơn ở 6/10 truy vấn (nhất là trên nhóm tiếng Việt chưa qua dịch như `AVS_3` VI, `AVS_4` VI do sự phân tán nhiễu từ khóa), trong khi SigLIP thắng hoặc ngang bằng ở các chủ đề thị giác rõ nét bằng tiếng Anh (`AVS_1`, `AVS_3` EN, `AVS_5` EN/VI +20%).
+* **Đối chiếu với bộ truy vấn Grounded VLM ([`vlm_newsseek_taxonomy_queries.md`](./vlm_newsseek_taxonomy_queries.md)):** Khi sử dụng mô tả tiếng Anh bám sát ngữ cảnh video thực tế (VLM-grounded), SigLIP vượt trội ở **4/5 chủ đề AVS** (+22.2% đến +90.9% độ phủ video đa dạng), phù hợp với đặc tính của Pairwise Sigmoid Loss không có mẫu số cạnh tranh Softmax toàn cục.
 
 ---
 
@@ -98,9 +98,9 @@ graph TD
     Taxonomy --> TEMP["2. Temporal Sequential Alignment"]
     Taxonomy --> AVS["3. Ad-hoc Video Search (AVS)"]
 
-    KIS --> KIS_SigLIP["SigLIP vượt trội: Patch 16x16 giữ chi tiết vật thể nhỏ, Margin cao gấp 2-100x"]
-    TEMP --> TEMP_DP["Thuật toán Monotonic DP: SigLIP chọn lọc chuỗi chính xác hơn, CLIP nhiều false positives"]
-    AVS --> AVS_SigLIP["SigLIP vượt trội: Pairwise Sigmoid tối ưu cho Multi-Positive, độ phủ video đồng đều"]
+    KIS --> KIS_SigLIP["SigLIP mạnh ở vật thể chi tiết (Margin 3.5-6.8x ở KIS_1, KIS_5 EN); CLIP cạnh tranh trên một số truy vấn ngắn"]
+    TEMP --> TEMP_DP["Thuật toán Monotonic DP: SigLIP chọn lọc chuỗi gọn & ít nhiễu hơn, CLIP dễ sinh nhiều chuỗi giả"]
+    AVS --> AVS_SigLIP["SigLIP vượt trội trên bộ truy vấn Grounded EN (4/5 chủ đề); cần dịch VI->EN cho truy vấn tiếng Việt"]
 ```
 
 | Tiêu chí Đánh giá | Textual KIS (Tìm 1 mục tiêu duy nhất) | Temporal Alignment (Chuỗi thời gian) | Ad-hoc Video Search (Tìm tập hợp video) |
@@ -114,6 +114,7 @@ graph TD
 ---
 
 ## 4. Kết luận Thực nghiệm
-Việc đánh giá chuyên sâu theo 3 trục Taxonomy chuẩn mực quốc tế (KIS, Temporal Alignment, AVS) khẳng định:
-1. **Google SigLIP** có ưu thế vượt trội toàn diện ở bài toán **Textual KIS** (độ phân tách mục tiêu cao) và bài toán **AVS** (xử lý đa mẫu dương nhờ hàm Sigmoid).
-2. Khi kết hợp với thuật toán **Monotonic Dynamic Programming**, hệ thống giải quyết trọn vẹn bài toán **Temporal Alignment** cho các chuỗi sự kiện video phức tạp.
+Việc đánh giá chuyên sâu theo 3 trục Taxonomy chuẩn mực quốc tế (KIS, Temporal Alignment, AVS) cho thấy:
+1. **Trên Textual KIS:** SigLIP (Patch 16×16, 768D) đạt độ tách đỉnh rõ rệt trên các truy vấn tiếng Anh chứa nhiều chi tiết khu biệt (`KIS_1`, `KIS_5` có Margin cao gấp 3.5–6.8x; và đạt Rank 1/4 ở bộ grounded `vlm_newsseek_taxonomy_queries.md`), trong khi CLIP vẫn cho biên phân tách tốt ở một số truy vấn khái niệm ngắn.
+2. **Trên Temporal Alignment:** Kết hợp với thuật toán **Monotonic Dynamic Programming**, SigLIP lọc chuỗi sự kiện chặt chẽ hơn với khoảng thời gian span sát thực tế hơn, giảm đáng kể chuỗi nhiễu so với CLIP.
+3. **Trên Ad-hoc Video Search (AVS):** SigLIP thể hiện độ phủ video đa dạng vượt trội trên các truy vấn tiếng Anh bám sát ngữ cảnh (4/5 chủ đề grounded), còn với truy vấn tiếng Việt trực tiếp chưa dịch, cả hai mô hình đều cần tầng dịch VI→EN để tránh suy hao ngữ nghĩa.

@@ -139,8 +139,8 @@ flowchart TD
         end
 
         subgraph SigLIP_Text["Text Encoder (Multilingual Transformer)"]
-            S_RawTxt["Văn bản đa ngôn ngữ (100+ thứ tiếng)"] --> S_SPM["WebLI SentencePiece Tokenizer (Vocab 250,000)"]
-            S_SPM --> S_TF["Transformer Text Blocks (Không bị cắt cụt)"]
+            S_RawTxt["Văn bản đa ngôn ngữ (100+ thứ tiếng)"] --> S_SPM["WebLI SentencePiece Tokenizer (Vocab 250,000, Max 64)"]
+            S_SPM --> S_TF["Transformer Text Blocks"]
             S_TF --> S_EOT["Pooling Representation"]
             S_EOT --> S_TextProj["Linear Projection -> 768D"]
             S_TextProj --> S_NormTxt["L2 Normalization: ||y|| = 1"]
@@ -166,7 +166,7 @@ SigLIP được thiết kế nhằm mục tiêu: **Loại bỏ hoàn toàn phép
 * **Bộ mã hóa Văn bản & Tokenizer Đa ngôn ngữ**:
   * Sử dụng tokenizer **SentencePiece Unigram** được huấn luyện trên tập WebLI với kích thước bộ từ vựng khổng lồ: **250,000 tokens**.
   * Hỗ trợ tự nhiên hơn 100 ngôn ngữ toàn cầu. Các từ tiếng Việt phức tạp được mã hóa nguyên vẹn thay vì bị băm nát thành từng byte đơn lẻ.
-  * Độ dài ngữ cảnh 64 tokens của SigLIP chứa được lượng ngữ nghĩa tương đương hơn 120 tokens của tokenizer CLIP BPE.
+  * Độ dài ngữ cảnh tối đa cố định ở **64 tokens** (ngắn hơn ngưỡng 77 tokens của CLIP). Với câu ngắn/trung bình, từ điển lớn giúp giữ nguyên nghĩa các từ đa ngữ tốt hơn, nhưng với các câu truy vấn tin tức rất dài bằng tiếng Việt/Nhật, cả hai mô hình đều có thể chạm trần token (xem phân tích định lượng tại [`eda_report.md`](./eda_report.md)).
 
 ### 3.3. Hàm Mất Mát Đột phá: Pairwise Sigmoid Loss
 Thay vì tính xác suất cạnh tranh Softmax trên toàn hàng và toàn cột, SigLIP định nghĩa hàm mất mát trực tiếp trên từng cặp $(I_i, T_j)$:
@@ -259,7 +259,7 @@ Dưới đây là bảng đối chiếu kỹ thuật đa chiều giữa hai mô 
 | **Độ nhạy Batch Size Nhỏ** | Rất kém ở batch nhỏ ($B \le 8k$), cần batch cực lớn | **Rất tốt ở batch nhỏ** ($B = 1k, 2k, 4k$) | Dễ huấn luyện và fine-tune trên tài nguyên vừa phải |
 | **Cơ chế Tham số** | Chỉ có nhiệt độ $t$ ($t \le 100$) | Có cả nhiệt độ $t$ và **Bias $b$** (khởi tạo $-10$) | Bias giải quyết bài toán mất cân bằng âm/dương cực đoan |
 | **Bộ từ vựng (Vocabulary)** | BPE 49,408 tokens (Tiếng Anh là trọng tâm) | SentencePiece 250,000 tokens (Đa ngôn ngữ 100+) | SigLIP vượt trội trên tiếng Việt, tiếng Trung, đa ngữ |
-| **Độ dài Ngữ cảnh** | Cố định cứng 77 tokens (Cắt cụt nếu dài hơn) | 64 tokens (Nén ngữ nghĩa cao gấp đôi nhờ từ vựng lớn) | Tránh mất mát thông tin đối với các đoạn tin tức dài |
+| **Độ dài Ngữ cảnh** | Cố định cứng 77 tokens (Cắt cụt nếu dài hơn) | Cố định cứng 64 tokens (Từ điển lớn hơn nhưng trần ngắn hơn) | Cần lưu ý cắt cụt với câu truy vấn dài ở cả hai mô hình |
 | **Kích thước Patch (ViT-B)** | $32 \times 32$ (49 visual tokens) | $16 \times 16$ (196 visual tokens) | SigLIP nắm bắt chi tiết vật thể nhỏ gấp 4 lần |
 | **Không gian Biểu diễn** | **512D Float32** | **768D Float32** | SigLIP lưu trữ dung lượng ngữ nghĩa lớn hơn +50% |
 
@@ -278,7 +278,7 @@ Khi chuyển từ giai đoạn tiền huấn luyện sang ứng dụng thực t�
 ### 5.2. Giải quyết Bài toán Nhiều Kết quả Phù hợp (Multi-Positive Retrieval)
 Trong thực tế tìm kiếm ngữ nghĩa, một câu truy vấn tổng quát như *"Tổng thống phát biểu tại bục họp báo"* sẽ có hàng chục hoặc hàng trăm video/ảnh trong cơ sở dữ liệu thỏa mãn đầy đủ ngữ nghĩa này:
 * **Hạn chế của CLIP**: Do trong quá trình tiền huấn luyện, nếu hai ảnh họp báo cùng xuất hiện trong một mini-batch, CLIP bắt buộc phải dìm điểm của một trong hai ảnh xuống để tối ưu hóa hàm Softmax. Do đó, không gian nhúng của CLIP có xu hướng bị phân mảnh, một số ảnh đúng nhưng vẫn bị xếp hạng rất thấp vì mang đặc trưng tương tự các mẫu âm giả (False Negatives).
-* **Ưu thế của SigLIP**: SigLIP coi mỗi cặp ảnh - văn bản là một bài toán nhị phân độc lập. Hai bức ảnh cùng thể hiện một sự kiện họp báo đều có thể đồng thời đạt điểm tương đồng cực cao mà không triệt tiêu lẫn nhau. Điều này giải thích tại sao trên tập dữ liệu thời sự **NewsSeek**, Recall@10 và MRR của SigLIP liên tục dẫn đầu.
+* **Ưu thế của SigLIP**: SigLIP coi mỗi cặp ảnh - văn bản là một bài toán nhị phân độc lập. Hai bức ảnh cùng thể hiện một sự kiện họp báo đều có thể đồng thời đạt điểm tương đồng cao mà không triệt tiêu lẫn nhau. Trên tập dữ liệu thời sự **NewsSeek** (698 video), SigLIP dẫn đầu ở **Recall@1 (40.54% vs 38.40%)**, **Recall@5 (64.61% vs 63.47%)** và **MRR (0.5159 vs 0.5009)**, trong khi CLIP vẫn cạnh tranh tốt ở độ phủ **Recall@10 (75.64% vs 73.78%)**.
 
 ### 5.3. Độ nhạy với Truy vấn Chi tiết & Yếu tố Quan hệ (Fine-grained & Relational Queries)
 * Nhờ độ phân giải patch $16 \times 16$ (196 patch tokens so với 49 của CLIP ViT-B/32), SigLIP bảo toàn vị trí không gian của các vật thể nhỏ (ví dụ: chiếc micro trên bục, chiếc cà vạt màu đỏ, tấm biển số xe xa).
@@ -286,8 +286,9 @@ Trong thực tế tìm kiếm ngữ nghĩa, một câu truy vấn tổng quát n
 
 ### 5.4. Khả năng Truy xuất Đa ngôn ngữ (Multilingual Search)
 * Khi thử nghiệm với câu truy vấn tiếng Việt trên tập dữ liệu NewsSeek:
-  * CLIP sử dụng BPE tiếng Anh: Một từ như *"người đi xe máy"* bị chia nhỏ thành chuỗi nhiều ký tự lẻ, gây suy hao vector ngữ nghĩa nghiêm trọng.
-  * SigLIP sử dụng SentencePiece WebLI 250k: Toàn bộ cụm từ ngữ tiếng Việt được ánh xạ thành các token nguyên khối, bảo toàn nguyên vẹn tính định hướng ngữ nghĩa trong không gian đa phương thức.
+  * **CLIP (BPE tiếng Anh, 49k vocab):** Một cụm từ tiếng Việt có dấu bị tách thành nhiều subword/byte rời rạc, làm suy giảm mạnh chất lượng biểu diễn trên truy vấn thuần tiếng Việt.
+  * **SigLIP (SentencePiece WebLI, 250k vocab):** Nền tảng đa ngôn ngữ tốt hơn CLIP đáng kể ở câu ngắn/trung bình, tuy nhiên vẫn bị giới hạn trần **64 tokens** đối với câu mô tả dài và khoảng cách hiệu năng so với truy vấn tiếng Anh vẫn còn rõ rệt.
+  * **Giải pháp ứng dụng trong đồ án:** Hệ thống demo tích hợp bộ dịch đa tầng tự động **VI → EN** (`src/video_pipeline/query_translator.py`), giúp nâng mạnh độ chính xác truy xuất tiếng Việt cho cả hai mô hình (được kiểm chứng tự động tại `tests/test_vietnamese_retrieval.py`).
 
 ---
 

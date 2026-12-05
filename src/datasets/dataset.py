@@ -1,7 +1,7 @@
 import os
 import json
 from PIL import Image
-from torch.utils.data import Dataset
+from torch.utils.data import DataLoader, Dataset
 
 class ImageTextRetrievalDataset(Dataset):
     """
@@ -56,9 +56,26 @@ class ImageTextRetrievalDataset(Dataset):
             'captions': captions
         }
 
-def get_dataloader(json_path, image_dir, split="test", batch_size=32):
-    # Dùng custom collate_fn vì captions là một list có độ dài thay đổi và image có thể khác size
-    pass
+def _retrieval_collate_fn(batch):
+    """Custom collate function preserving PIL Images and variable-length caption lists."""
+    return {
+        "image_id": [item["image_id"] for item in batch],
+        "filename": [item["filename"] for item in batch],
+        "image": [item["image"] for item in batch],
+        "captions": [item["captions"] for item in batch],
+    }
+
+
+def get_dataloader(json_path, image_dir, split="test", batch_size=32, shuffle=False, num_workers=0):
+    """Creates a DataLoader for MS COCO / Flickr30K Karpathy retrieval splits."""
+    dataset = ImageTextRetrievalDataset(json_path=json_path, image_dir=image_dir, split=split)
+    return DataLoader(
+        dataset,
+        batch_size=batch_size,
+        shuffle=shuffle,
+        num_workers=num_workers,
+        collate_fn=_retrieval_collate_fn,
+    )
 
 class NewsSeekDataset(Dataset):
     """

@@ -20,9 +20,16 @@ class CLIPWrapper:
     Sử dụng bản port của Hugging Face Transformers để dễ dàng triển khai.
     """
     def __init__(self, model_name="openai/clip-vit-base-patch32", device=None):
+        self.model_name = model_name
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        snapshot_dir = Path.home() / ".cache/huggingface/hub/models--openai--clip-vit-base-patch32/snapshots/3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268"
-        target = str(snapshot_dir) if snapshot_dir.exists() else model_name
+        target = model_name
+        if model_name == "openai/clip-vit-base-patch32":
+            snapshot_dir = (
+                Path.home()
+                / ".cache/huggingface/hub/models--openai--clip-vit-base-patch32/snapshots/3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268"
+            )
+            if snapshot_dir.exists():
+                target = str(snapshot_dir)
         self.model = CLIPModel.from_pretrained(target).to(self.device)
         self.processor = CLIPProcessor.from_pretrained(target)
         self.model.eval()

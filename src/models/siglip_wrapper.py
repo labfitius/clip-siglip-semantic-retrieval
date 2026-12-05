@@ -20,12 +20,19 @@ class SigLIPWrapper:
     Sử dụng bản port chính thức trên Hugging Face Transformers (PyTorch).
     """
     def __init__(self, model_name="google/siglip-base-patch16-224", device=None):
+        self.model_name = model_name
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        snapshot_dir = Path.home() / ".cache/huggingface/hub/models--google--siglip-base-patch16-224/snapshots/7fd15f0689c79d79e38b1c2e2e2370a7bf2761ed"
-        has_complete_snapshot = (snapshot_dir / "spiece.model").exists() and (
-            (snapshot_dir / "model.safetensors").exists() or (snapshot_dir / "pytorch_model.bin").exists()
-        )
-        target = str(snapshot_dir) if has_complete_snapshot else model_name
+        target = model_name
+        if model_name == "google/siglip-base-patch16-224":
+            snapshot_dir = (
+                Path.home()
+                / ".cache/huggingface/hub/models--google--siglip-base-patch16-224/snapshots/7fd15f0689c79d79e38b1c2e2e2370a7bf2761ed"
+            )
+            has_complete_snapshot = (snapshot_dir / "spiece.model").exists() and (
+                (snapshot_dir / "model.safetensors").exists() or (snapshot_dir / "pytorch_model.bin").exists()
+            )
+            if has_complete_snapshot:
+                target = str(snapshot_dir)
         self.processor = AutoProcessor.from_pretrained(target)
         self.model = AutoModel.from_pretrained(target).to(self.device)
         self.model.eval()

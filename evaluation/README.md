@@ -133,22 +133,25 @@ $$\Delta_{\text{domain}} = \frac{\text{Recall@K}_{\text{COCO}} - \text{Recall@K}
 
 ---
 
-## 6. Ma Trận Bảng Tổng Kết Đề Xuất Cho Báo Cáo / Slide
+## 6. Ma Trận Bảng Tổng Kết Thực Nghiệm (Cho Báo Cáo / Slide)
 
-Dưới đây là khuôn mẫu bảng so sánh chuẩn mực để tổng hợp toàn bộ kết quả benchmark của đồ án:
+Bảng dưới đây tổng hợp trực tiếp kết quả đối chuẩn từ [`coco_benchmark_results.json`](../coco_benchmark_results.json) và [`newsseek_benchmark_results.json`](../newsseek_benchmark_results.json):
 
-| Trục Đánh Giá | Độ Đo Cụ Thể | 🔵 CLIP (ViT-B/32) | 🔴 SigLIP (ViT-B/16) | Nhận Xét & Phân Tích Kỹ Thuật |
+| Trục Đánh Giá | Độ Đo Cụ Thể | 🔵 CLIP (ViT-B/32, 512D) | 🔴 SigLIP (ViT-B/16-224, 768D) | Nhận Xét & Phân Tích Kỹ Thuật |
 | :--- | :--- | :---: | :---: | :--- |
-| **Độ chính xác (MS COCO)** | T2I R@1 / R@5 / R@10 | *..% / ..% / ..%* | *..% / ..% / ..%* | SigLIP vượt trội nhờ Patch 16 và Sigmoid Loss |
-| | I2T R@1 / R@5 / R@10 | *..% / ..% / ..%* | *..% / ..% / ..%* | Đo chiều truy xuất ngược |
-| | Mean Recall (mR) | *..%* | *..%* | Năng lực biểu diễn tổng thể |
-| **Độ chính xác (NewsSeek)** | T2I R@1 / R@5 / R@10 | *..% / ..% / ..%* | *..% / ..% / ..%* | Thử nghiệm tin tức Zero-shot thực tế |
-| **Độ bền miền (Domain Gap)** | $\Delta_{\text{domain}}$ (T2I R@1) | *-..%* | *-..%* | Mô hình nào ít bị rớt điểm hơn khi gặp ảnh tin tức |
-| **Hiệu năng Vận hành** | Text Encoding Latency | *.. ms / query* | *.. ms / query* | Thời gian phản hồi truy vấn người dùng |
-| | Image Indexing Speed | *.. ms / image* | *.. ms / image* | Tốc độ trích xuất vector ảnh vào database |
-| **Tài nguyên Tính toán** | Parameters / Model Size | *151M (~600MB)* | *203M (~800MB)* | CLIP gọn nhẹ hơn về số lượng tham số |
-| **Không gian Hình học** | Modality Gap ($\Delta_{\text{modality}}$) | *..* | *..* | Khoảng cách không gian giữa vector ảnh và text |
-| | Separation Margin | *..* | *..* | Độ tách bạch giữa Positive và Negative |
+| **Độ chính xác (MS COCO 5K)** | T2I R@1 / R@5 / R@10 | **30.51% / 55.96% / 66.82%** | **47.81% / 72.45% / 80.98%** | SigLIP vượt trội (+17.30% R@1) nhờ Sigmoid Loss, Patch 16×16 (196 tokens) và tập WebLI |
+| | T2I Mean Recall (mR) / MRR | **51.10% / 0.4262** | **67.08% / 0.5908** | Chất lượng xếp hạng đỉnh của SigLIP cao hơn rõ rệt |
+| | I2T R@1 / R@5 / R@10 | *Chưa chạy (phạm vi tập trung T2I)* | *Chưa chạy (phạm vi tập trung T2I)* | Đã cài đặt sẵn hàm tính trong `src/evaluation/metrics.py` |
+| **Độ chính xác (NewsSeek 698)** | Video T2V R@1 / R@5 / R@10 | **38.40% / 63.47% / 75.64%** | **40.54% / 64.61% / 73.78%** | SigLIP dẫn đầu R@1 (+2.14%) & R@5 (+1.14%); CLIP nhỉnh hơn nhẹ ở R@10 (-1.86%) |
+| | Video Mean Recall (mR) / MRR | **59.17% / 0.5009** | **59.64% / 0.5159** | Đánh giá bằng chiến lược Video Max-Pooling trên 164,476 keyframes |
+| | R@1 English (615) / Non-EN (83)\* | **39.19% / 32.53%** | **42.28% / 27.71%** | 57/83 video gắn nhãn Non-EN thực chất có tiêu đề tiếng Anh (chỉ 26 video dùng chữ bản ngữ) |
+| **Hiệu năng Vận hành** | Text Encoding (25,010 câu COCO) | **7.20 s** (~0.29 ms/query) | **24.26 s** (~0.97 ms/query) | Cả hai đều đáp ứng truy vấn thời gian thực ($< 50\text{ ms}$) |
+| | Streaming Video Encoding (L4 GPU) | **57.3 fps** (47.8 phút) | **57.3 fps** (47.8 phút) | Chạy đồng thời cả 2 mô hình FP16 trên 164,476 keyframes |
+| **Tài nguyên Tính toán** | Parameters / Embedding Dim | **~151M / 512D** | **~203M / 768D** | CLIP gọn nhẹ hơn ~25% tham số và tiết kiệm 33% dung lượng FAISS index |
+| **Không gian Hình học** | Modality Gap ($\Delta_{\text{modality}}$) | **0.8269 (COCO) / 0.8230 (NS)** | **1.0524 (COCO) / 1.0622 (NS)** | CLIP có khoảng cách tâm cụm ảnh–text hẹp hơn |
+| | Mean Positive Score (COCO) | **0.3046** | **0.1150** | Khác biệt thang đo do nhiệt độ $t$ và bias $b = -10$ của SigLIP |
+
+*\*Ghi chú phương pháp luận: So sánh trực tiếp ViT-B/32 và ViT-B/16 có biến nhiễu về kích thước patch (49 vs 196 tokens) và tập tiền huấn luyện (WIT-400M vs WebLI); các yếu tố này được phân tích rõ trong [`report/benchmark_semantic_search_report.md`](../report/benchmark_semantic_search_report.md).*
 
 ---
 *Tài liệu này được định dạng theo tiêu chuẩn học thuật để trích dẫn trực tiếp vào Luận văn / Báo cáo đồ án và Slide bảo vệ.*

@@ -1,6 +1,25 @@
+# Core Deep Learning & Vision-Language Models
 torch>=2.0.0
 torchvision
-Pillow
 transformers>=4.36.0
-# Cài đặt CLIP từ official repo của OpenAI
-git+https://github.com/openai/CLIP.git
+sentencepiece>=0.1.99
+protobuf>=3.20.0
+Pillow>=10.0.0
+numpy>=1.24.0
+
+# Vector Search & Video / Data Processing
+faiss-cpu>=1.7.4
+opencv-python-headless>=4.8.0
+pandas>=2.0.0
+tqdm>=4.66.0
+requests>=2.31.0
+
+# Backend API (FastAPI) & Interactive Demo UI (Streamlit)
+fastapi>=0.110.0
+uvicorn[standard]>=0.27.0
+pydantic>=2.0.0
+python-multipart>=0.0.9
+streamlit>=1.32.0
+
+# Testing
+httpx>=0.27.0

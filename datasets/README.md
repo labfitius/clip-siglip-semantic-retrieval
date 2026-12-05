@@ -17,12 +17,12 @@ Vì dữ liệu hình ảnh lên tới gần 20GB, giải pháp tối ưu nhất
 2. Chọn **Add Data**, tìm kiếm và thêm bộ dataset: `nadaibrahim/coco2014` (hoặc `awsaf49/coco-2014-dataset-images`). Dataset này sẽ lập tức được mount vào notebook của bạn mà không tốn 1 giây tải!
 3. Clone repo của bạn vào Kaggle cell:
    ```bash
-   !git clone https://github.com/nghon4maeri/clip-siglip-semantic-retrieval.git
+   !git clone https://github.com/labfitius/clip-siglip-semantic-retrieval.git
    %cd clip-siglip-semantic-retrieval
    ```
-4. Kéo thả file annotations (`dataset_coco.json`) bằng script:
+4. Chuẩn bị file annotations (`datasets/coco/annotations/coco_test_5k.json` đã có sẵn trong repo; hoặc dùng `python make_samples.py` để tạo nhanh bộ mẫu 5 ảnh kèm tải ảnh):
    ```bash
-   !python datasets/download_annotations.py
+   !ls -lh datasets/coco/annotations/
    ```
 5. Symlink (tạo đường dẫn ảo) từ Kaggle dataset vào đúng folder `images` của project:
    ```bash
@@ -68,5 +68,5 @@ datasets/
 ## 4. Bộ Dữ Liệu NewsSeek (Event-Centric News Video Benchmark)
 * **Kaggle Link:** [namnguynnnn/newsseek-core-v1](https://www.kaggle.com/datasets/namnguynnnn/newsseek-core-v1)
 * **Mục đích:** Đóng vai trò là tập thử nghiệm ngoài miền (Out-of-Domain Zero-Shot Benchmark) để đo lường độ bền vững trước sự dịch chuyển phân phối dữ liệu (Domain Shift) của CLIP và SigLIP trên tin tức thời sự đời thực.
-* **Tài liệu chi tiết:** Xem tại [`datasets/newsseek/README.md`](file:///D:/User/nghonamjiwoo/My%20Project/clip-siglip-semantic-retrieval/datasets/newsseek/README.md).
+* **Tài liệu chi tiết:** Xem tại [`datasets/newsseek/README.md`](./newsseek/README.md).
 

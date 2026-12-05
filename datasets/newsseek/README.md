@@ -56,7 +56,7 @@ Pipeline nằm trong module `src/video_pipeline/` gồm các bước:
 Toàn bộ 698 file video mp4 (~35GB) nằm sẵn trên Kaggle (`/kaggle/input/newsseek-core-v1/videos/`). Việc chạy trực tiếp trên Kaggle giúp hoàn thành toàn bộ trong vài phút mà không cần tải dữ liệu nặng về máy:
 
 1. Mở Kaggle Notebook, chọn **Add Input** -> `namnguynnnn/newsseek-core-v1`.
-2. Tạo 1 code cell và dán nội dung từ file [`scripts/kaggle_process_newsseek.py`](file:///D:/User/nghonamjiwoo/My%20Project/clip-siglip-semantic-retrieval/scripts/kaggle_process_newsseek.py) hoặc chạy lệnh:
+2. Tạo 1 code cell và dán nội dung từ file [`scripts/kaggle_process_newsseek.py`](../../scripts/kaggle_process_newsseek.py) hoặc chạy lệnh:
    ```bash
    python scripts/kaggle_process_newsseek.py
    ```
