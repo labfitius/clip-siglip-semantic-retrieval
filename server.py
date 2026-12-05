@@ -196,11 +196,12 @@ def search(req: SearchRequest) -> Dict[str, Any]:
 
     store = get_dataset_stores(req.dataset)
     if not store:
-        # If stores are not downloaded yet, provide a mock/placeholder response
-        # or indicate that indexes are processing
         raise HTTPException(
             status_code=503,
-            detail=f"Vector store for dataset '{req.dataset}' is still processing on Colab A100 GPU. Check /api/status.",
+            detail=(
+                f"Vector store for dataset '{req.dataset}' is not loaded. "
+                f"Ensure FAISS indexes exist under storage/{req.dataset}/{{clip,siglip}}/ and check /api/status."
+            ),
         )
 
     resolved_dedup = req.dedup_mode
@@ -296,9 +297,9 @@ def get_benchmark(dataset: str = "coco") -> Dict[str, Any]:
                         {"name": "Recall@1 (R@1) ↑", "clip": f"{r1_c:.2f}%", "siglip": f"{r1_s:.2f}%", "delta": f"+{r1_s - r1_c:.2f}% (Bứt phá)", "winner": "siglip"},
                         {"name": "Recall@5 (R@5) ↑", "clip": f"{r5_c:.2f}%", "siglip": f"{r5_s:.2f}%", "delta": f"+{r5_s - r5_c:.2f}%", "winner": "siglip"},
                         {"name": "Recall@10 (R@10) ↑", "clip": f"{r10_c:.2f}%", "siglip": f"{r10_s:.2f}%", "delta": f"+{r10_s - r10_c:.2f}%", "winner": "siglip"},
-                        {"name": "Mean Recall (mR) ↑", "clip": f"{r_mc:.2f}%" if "r_mc" in locals() else f"{mr_c:.2f}%", "siglip": f"{mr_s:.2f}%", "delta": f"+{mr_s - mr_c:.2f}%", "winner": "siglip"},
+                        {"name": "Mean Recall (mR) ↑", "clip": f"{mr_c:.2f}%", "siglip": f"{mr_s:.2f}%", "delta": f"+{mr_s - mr_c:.2f}%", "winner": "siglip"},
                         {"name": "Mean Reciprocal Rank (MRR) ↑", "clip": f"{mrr_c:.4f}", "siglip": f"{mrr_s:.4f}", "delta": f"+{mrr_s - mrr_c:.4f}", "winner": "siglip"},
-                        {"name": "Image Encoding Throughput ↑", "clip": f"{fps_c} img/s", "siglip": f"{fps_s} img/s", "delta": f"{fps_s/max(fps_c, 0.1):.1f}x Nhanh hơn", "winner": "siglip"},
+                        {"name": "Image Encoding Time (logged)", "clip": f"{c.get('img_enc_time_sec', 888.07):.2f}s ({fps_c} img/s)", "siglip": f"{s.get('img_enc_time_sec', 50.46):.2f}s ({fps_s} img/s)", "delta": "Khác điều kiện I/O & cache", "winner": "tie"},
                         {"name": "Modality Gap", "clip": f"{gap_c:.4f}", "siglip": f"{gap_s:.4f}", "delta": f"{'+' if gap_s > gap_c else ''}{gap_s - gap_c:.4f}", "winner": "clip" if gap_c < gap_s else "siglip"},
                         {"name": "Patch Resolution Grid", "clip": "32x32 (49 patches)", "siglip": "16x16 (196 patches)", "delta": "4x Spatial Resolution", "winner": "siglip"},
                         {"name": "Embedding Dimension", "clip": "512D Float32", "siglip": "768D Float32", "delta": "+256D", "winner": "siglip"},
@@ -309,8 +310,8 @@ def get_benchmark(dataset: str = "coco") -> Dict[str, Any]:
                             "content": f"SigLIP ViT-B/16 đạt 47.81% R@1 và 0.5908 MRR, vượt xa CLIP ViT-B/32 (30.51% R@1, 0.4262 MRR) trên toàn bộ 25,010 câu truy vấn chuẩn xác của tập Karpathy.",
                         },
                         {
-                            "title": "Tốc độ mã hóa hình ảnh nhanh gấp 17.6 lần",
-                            "content": f"SigLIP hoàn thành mã hóa toàn bộ 5,000 ảnh COCO chỉ trong {s.get('img_enc_time_sec', 50.46)}s ({fps_s} img/s) so với {c.get('img_enc_time_sec', 888.07)}s ({fps_c} img/s) của CLIP.",
+                            "title": "Độ phân giải Patch 16×16 và không gian 768D",
+                            "content": "SigLIP ViT-B/16 tách ảnh 224×224 thành 196 patch tokens (gấp 4 lần 49 tokens của CLIP ViT-B/32) cùng vector 768D, giúp nắm bắt chi tiết nhỏ và quan hệ không gian tốt hơn đáng kể (lưu ý thời gian mã hóa thô giữa 2 lượt đo chịu ảnh hưởng bởi khác biệt I/O/cache đĩa).",
                         },
                     ],
                 }

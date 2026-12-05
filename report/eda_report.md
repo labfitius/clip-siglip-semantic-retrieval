@@ -6,8 +6,8 @@
 ## 1. Tổng Quan & Mục Tiêu Nghiên Cứu
 
 Báo cáo này tổng hợp toàn bộ các kết quả định lượng thu được từ việc thực thi 2 Jupyter Notebooks EDA:
-1. [`notebooks/eda-coco-karpathy-test5k.ipynb`](file:///D:/User/nghonamjiwoo/My%20Project/clip-siglip-semantic-retrieval/notebooks/eda-coco-karpathy-test5k.ipynb)
-2. [`notebooks/eda-newsseek-keyframes.ipynb`](file:///D:/User/nghonamjiwoo/My%20Project/clip-siglip-semantic-retrieval/notebooks/eda-newsseek-keyframes.ipynb)
+1. [`notebooks/eda-coco-karpathy-test5k.ipynb`](../notebooks/eda-coco-karpathy-test5k.ipynb)
+2. [`notebooks/eda-newsseek-keyframes.ipynb`](../notebooks/eda-newsseek-keyframes.ipynb)
 
 Mục tiêu cốt lõi của phân tích EDA không chỉ dừng lại ở thống kê mô tả, mà nhằm **kiểm chứng các giả thuyết lý thuyết về sự khác biệt giữa hai mô hình Vision-Language nền tảng**:
 * **CLIP (OpenAI, 2021):** Sử dụng hàm mất mát **InfoNCE** (Softmax toàn mini-batch) và bộ mã hóa văn bản BPE (giới hạn 77 tokens), tiền huấn luyện chủ yếu trên tiếng Anh (WIT 400M).
@@ -86,7 +86,7 @@ Trong tập dữ liệu COCO, các lớp đối tượng đời thường xuất
 
 ### 3.1. Thống kê Quy mô Toàn Tập & Mật độ Trích Xuất Keyframe
 * **Tổng số video phân tích:** $698$ video tin tức thời sự.
-* **Tổng số keyframes đã trích xuất & đánh chỉ mục:** $166,241$ keyframes.
+* **Tổng số keyframes phân tích ở bước EDA (manifest tiền xử lý):** $166,241$ keyframes *(lưu ý: ở bước mã hóa trực tuyến in-memory trên Colab bằng `detect_scenes_fast()` lấy mẫu HSV mỗi 0.25s, số keyframes trích xuất thực tế là **$164,476$**, chênh lệch ~1.06% do khác biệt cơ chế dò biên cảnh)*.
 * **Số keyframe trung bình mỗi video:** $238.2$ keyframes/video.
 * **Mật độ trích xuất thời gian:** Trung bình **$26.72$ keyframes/phút** (độ lệch chuẩn cực thấp $\pm 1.76$), chứng minh tính ổn định cao của pipeline trích xuất.
 
@@ -132,20 +132,19 @@ Phân tích tỷ trọng số lượng cảnh (scenes) theo 3 tầng thời lư�
 ### 3.5. Đánh Giá Khả Năng Đa Ngôn Ngữ & Độ Phân Mảnh Token (Multilingual Fragmentation)
 Thử nghiệm tokenization trên các câu tin tức thời sự cùng ý nghĩa qua 5 ngôn ngữ tiêu biểu:
 
-| Ngôn ngữ | Số Tokens CLIP (BPE) | Số Tokens SigLIP (SentencePiece) | Tỷ lệ Tokens (CLIP / SigLIP) | Hiện tượng Cắt cụt (CLIP Truncation) |
-| :--- | :---: | :---: | :---: | :---: |
-| **Tiếng Anh (English)** | **17** | **16** | $1.06$ |  An toàn ($17 < 77$) |
-| **Tiếng Việt (Vietnamese)** | **92** | **113** | $0.81$ | ⚠️ **BỊ CẮT CỤT** ($92 > 77$, mất đuôi câu!) |
-| **Tiếng Trung (Chinese)** | **74** | **86** | $0.86$ | ⚠️ **Sát ngưỡng tới hạn** ($74 \approx 77$) |
-| **Tiếng Nhật (Japanese)** | **80** | **113** | $0.71$ | ⚠️ **BỊ CẮT CỤT** ($80 > 77$, mất đuôi câu!) |
-| **Tiếng Pháp (French)** | **28** | **34** | $0.82$ |  An toàn ($28 < 77$) |
+| Ngôn ngữ | Số Tokens CLIP (BPE, max 77) | Số Tokens SigLIP (SentencePiece, max 64) | Tỷ lệ Tokens (CLIP / SigLIP) | Hiện tượng Cắt cụt (Truncation Risk) |
+| :--- | :---: | :---: | :---: | :--- |
+| **Tiếng Anh (English)** | **17** | **16** | $1.06$ | An toàn cả hai ($17 < 77$, $16 < 64$) |
+| **Tiếng Việt (Vietnamese)** | **92** | **113** | $0.81$ | ⚠️ **Cả hai đều vượt ngưỡng** (CLIP $92 > 77$, SigLIP $113 > 64$) |
+| **Tiếng Trung (Chinese)** | **74** | **86** | $0.86$ | ⚠️ CLIP sát ngưỡng ($74/77$); SigLIP **bị cắt cụt** ($86 > 64$) |
+| **Tiếng Nhật (Japanese)** | **80** | **113** | $0.71$ | ⚠️ **Cả hai đều vượt ngưỡng** (CLIP $80 > 77$, SigLIP $113 > 64$) |
+| **Tiếng Pháp (French)** | **28** | **34** | $0.82$ | An toàn cả hai ($28 < 77$, $34 < 64$) |
 
 > [!CAUTION]
-> **Phát hiện nghiên cứu cốt lõi 4 (Lỗ hổng Đa ngôn ngữ của CLIP):**
-> * Tokenizer BPE của CLIP được tối ưu hóa cho tiếng Anh. Khi gặp các ngôn ngữ có dấu thanh hoặc chữ tượng hình (Tiếng Việt, Tiếng Nhật), BPE buộc phải bẻ câu văn thành các ký tự byte đơn lẻ, làm số lượng token bùng nổ lên **92 tokens** cho một câu tin tức thông thường.
-> * Vì trần context của CLIP chỉ là **77 tokens**, các từ khóa quan trọng ở nửa sau câu truy vấn Tiếng Việt / Tiếng Nhật **bị cắt bỏ hoàn toàn**.
-> * Ngược lại, SigLIP được huấn luyện từ đầu trên tập WebLI (109 ngôn ngữ) với từ điển SentencePiece đa ngôn ngữ, giữ trọn vẹn ngữ nghĩa đa ngôn ngữ.
-> * **Giả thuyết thực nghiệm vững chắc:** SigLIP sẽ **chiến thắng áp đảo CLIP** trên các truy vấn tin tức phi tiếng Anh (Vietnamese / Japanese / Chinese Text-to-Video Retrieval).
+> **Phát hiện nghiên cứu cốt lõi 4 (Giới hạn Cửa sổ Ngữ cảnh & Đa ngôn ngữ):**
+> * Trên câu tin tức dài bằng Tiếng Việt, Tiếng Nhật hoặc Tiếng Trung, **cả hai mô hình đều đối mặt với rủi ro cắt cụt token**: CLIP BPE (trần 77 tokens) bẻ nhỏ từ có dấu thành nhiều byte subwords (92 tokens tiếng Việt), trong khi SigLIP dù có từ điển đa ngôn ngữ SentencePiece 250k lại có **trần ngữ cảnh ngắn hơn (64 tokens)** nên câu dài (113 tokens) vẫn bị cắt phần đuôi.
+> * **Hệ quả thực tiễn:** Với các câu truy vấn tiếng Việt dài trong hệ thống ứng dụng, việc bổ sung tầng **dịch truy vấn tự động VI→EN** (`src/video_pipeline/query_translator.py`) giúp rút ngắn độ dài câu về ~15–25 tokens tiếng Anh, tránh cắt cụt đồng thời cải thiện mạnh độ chính xác cho cả CLIP và SigLIP.
+> * **Lưu ý về dữ liệu NewsSeek:** Kiểm tra trực tiếp `newsseek_manifest.json` cho thấy trong 83 video gắn nhãn `language != en`, có tới **57/83 video (68.7%)** thực chất dùng tiêu đề tiếng Anh (chỉ 26 video mang tiêu đề chữ bản ngữ `zh`/`ja`/`vi`), do đó cần diễn giải thận trọng chỉ số `R@1_NonEN` ở phần benchmark.
 
 ---
 
@@ -156,10 +155,11 @@ Thử nghiệm tokenization trên các câu tin tức thời sự cùng ý nghĩ
 ┌────────────────────────────┬─────────────────────────────┬─────────────────────────────┐
 │ Tiêu chí Khảo sát          │ MS COCO Karpathy Test 5K    │ NewsSeek Video Benchmark    │
 ├────────────────────────────┼─────────────────────────────┼─────────────────────────────┤
-│ Quy mô mẫu kiểm thử        │ 5,000 ảnh                   │ 698 video (166,241 frames)  │
+│ Quy mô mẫu kiểm thử        │ 5,000 ảnh                   │ 698 video (166,241 EDA /    │
+│                            │                             │ 164,476 streaming frames)   │
 │ Độ dài câu trung bình      │ 10.4 từ (Ngắn, miêu tả tĩnh)│ 25 - 45 từ (Dài, thời sự)   │
-│ Rủi ro cắt cụt token CLIP  │ 0.00% (An toàn tuyệt đối)   │ Cao trên Tiếng Việt, Nhật   │
-│ Rủi ro cắt cụt SigLIP      │ 0.00% (An toàn tuyệt đối)   │ Thấp (Không gian nhúng WebLI│
+│ Rủi ro cắt cụt token CLIP  │ 0.00% (An toàn tuyệt đối)   │ Cao trên câu dài VI, JA     │
+│ Rủi ro cắt cụt SigLIP      │ 0.00% (An toàn tuyệt đối)   │ Cao trên câu dài (max 64)   │
 │ Cấu trúc ánh xạ            │ 1 ảnh : 5 captions          │ 1 tin tức : N keyframes     │
 │ Chiến lược đại diện tối ưu │ Vector nhúng đơn lẻ         │ Top-1 Keyframe / Max-Pool   │
 │ Tỷ lệ đụng độ trong Batch  │ 100% khi B >= 32            │ Rất cao giữa các frame cùng │

@@ -27,8 +27,10 @@ Thử nghiệm được thực hiện trên hai kho ngữ liệu đại diện c
 | **Mean Reciprocal Rank (MRR)**| 0.4262 | **0.5908** | +0.1646 | SigLIP |
 | **Modality Gap** | 0.8269 | 1.0524 | +0.2255 | CLIP (Khoảng cách hẹp hơn) |
 | **Điểm tương đồng trung bình (Positive)** | 0.3046 | 0.1150 | -0.1896 | CLIP (Do nhiệt độ t cao hơn) |
-| **Thời gian mã hóa 5,000 ảnh (RTX 4060)** | 888.07 s (5.6 img/s) | **50.46 s (99.1 img/s)** | **17.6x Nhanh hơn** | SigLIP |
-| **Thời gian mã hóa 25,010 văn bản** | 7.20 s | 24.26 s | +17.06 s | CLIP |
+| **Thời gian mã hóa 5,000 ảnh (ghi nhận thô)\*** | 888.07 s (5.6 img/s) | 50.46 s (99.1 img/s) | Khác điều kiện I/O & cache | *Không kết luận tốc độ* |
+| **Thời gian mã hóa 25,010 văn bản** | **7.20 s** | 24.26 s | +17.06 s | CLIP |
+
+*\*Lưu ý kỹ thuật về thời gian mã hóa ảnh COCO: Về mặt kiến trúc, ViT-B/16 (196 patch tokens) có số phép tính FLOPs cao hơn ViT-B/32 (49 patch tokens) khoảng 4 lần. Thời gian 888.07 s ghi nhận cho CLIP phản ánh khác biệt điều kiện chạy/I/O đĩa (cold-start hoặc tải ảnh chưa cache) so với lượt chạy SigLIP (50.46 s), do đó không kết luận SigLIP mã hóa ảnh nhanh hơn CLIP.*
 
 ---
 
@@ -58,8 +60,14 @@ Trên tập MS COCO, SigLIP đạt mức bứt phá áp đảo với +17.30% R@1
 
 ### 3.2. Hiệu năng Truy xuất Video Tin tức Đa ngôn ngữ (NewsSeek)
 * **Dẫn đầu ở độ chính xác Top-1, Top-5 và MRR**: Trên toàn bộ 698 video (164,476 keyframes), SigLIP đạt **40.54% R@1** (+2.14% so với 38.40% của CLIP), **64.61% R@5** (+1.14%) và **0.5159 MRR** (so với 0.5009), đặc biệt nổi bật trên tập 615 video tiếng Anh (**42.28% vs 39.19%**).
-* **Phân tích hiện tượng R@10 và nhóm Non-EN (83 video)**: CLIP đạt R@10 cao hơn nhẹ (75.64% vs 73.78%) và R@1_NonEN đạt 32.53% so với 27.71% của SigLIP. Khảo sát metadata `videos.csv` cho thấy một tỷ lệ lớn video gắn nhãn `vi` (VTV24) và `ko` thực chất sử dụng tiêu đề dịch sang tiếng Anh, trong khi các tiêu đề `ja`/`zh` chứa nhiều tên riêng địa danh và ngày phát sóng đặc thù.
-* **Chiến lược Max-Pooling & Hiệu năng Streaming**: Lấy điểm tương đồng cực đại trên các keyframe theo từng cảnh giúp lọc nhiễu chuyển cảnh và tập trung vào khoảnh khắc sự kiện chính. Pipeline giải mã tuần tự (`cap.grab()`) kết hợp `ThreadPoolExecutor` prefetch rút ngắn tổng thời gian encode cả hai mô hình xuống **47.8 phút (57.3 fps)**.
+* **Phân tích định lượng hiện tượng R@10 và nhóm Non-EN (83 video):** CLIP đạt R@10 cao hơn nhẹ (75.64% vs 73.78%) và R@1_NonEN đạt 32.53% so với 27.71% của SigLIP. Kiểm tra trực tiếp chữ viết tiêu đề trong `datasets/newsseek/newsseek_manifest.json` cho thấy trong 83 video gắn nhãn `language != en`, có tới **57/83 video (68.7%) thực chất sử dụng tiêu đề tiếng Anh** (`vi`: 21/23, `ko`: 12/12, `ja`: 22/37, `ar`: 1/1, `hi`: 1/1) và **chỉ có 26 video mang tiêu đề chữ bản ngữ** (`zh`: 9/9, `ja`: 15/37, `vi`: 2/23) — đồng thời chứa nhiều tên riêng địa danh và ngày phát sóng đặc thù. Vì vậy, `R@1_NonEN` không phản ánh thuần túy năng lực đa ngôn ngữ.
+* **Chiến lược Max-Pooling & Hiệu năng Streaming:** Lấy điểm tương đồng cực đại trên các keyframe theo từng cảnh giúp lọc nhiễu chuyển cảnh và tập trung vào khoảnh khắc sự kiện chính. Pipeline giải mã tuần tự (`cap.grab()`) kết hợp `ThreadPoolExecutor` prefetch và dò biên cảnh HSV on-the-fly (`detect_scenes_fast()`, tạo ra 164,476 keyframes so với 166,241 của manifest EDA cũ) rút ngắn tổng thời gian encode song song cả hai mô hình trên NVIDIA L4 xuống **47.8 phút (57.3 fps)**.
+
+### 3.3. Giới hạn Thực nghiệm & Tính hợp lệ (Threats to Validity)
+Để đảm bảo tính khách quan khoa học khi diễn giải kết quả, báo cáo ghi nhận rõ 3 giới hạn sau:
+1. **Biến nhiễu kiến trúc Patch & Dữ liệu tiền huấn luyện:** Cặp đối chuẩn sử dụng các checkpoint phổ biến là **CLIP ViT-B/32** (49 patch tokens, WIT-400M) và **SigLIP ViT-B/16-224** (196 patch tokens, WebLI). Do đó, mức cải thiện +17.30% R@1 trên MS COCO là tác động tổng hợp của cả **Pairwise Sigmoid Loss**, **độ phân giải patch mịn hơn 4 lần**, **chiều vector 768D** và **tập dữ liệu tiền huấn luyện lớn hơn** — không quy hoàn toàn cho riêng hàm mất mát. Đối chứng cô lập hơn với `openai/clip-vit-base-patch16` là hướng mở rộng trực tiếp tiếp theo.
+2. **Phạm vi chiều truy xuất:** Kết quả định lượng toàn tập hiện tập trung vào chiều **Text-to-Image (COCO)** và **Text-to-Video Max-Pooling (NewsSeek)**; chiều ngược Image-to-Text (I2T) / Video-to-Text (V2T) và so sánh Mean-Pooling vs Max-Pooling đã có sẵn trong mã nguồn (`src/evaluation/metrics.py`) để mở rộng thực nghiệm sau.
+3. **Tính chuẩn hóa ngôn ngữ trong NewsSeek:** Như phân tích ở Mục 3.2, phần lớn tiêu đề video gắn nhãn phi tiếng Anh trong NewsSeek thực chất là tiếng Anh dịch sẵn, nên đánh giá truy vấn tiếng Việt thuần được thực hiện tách biệt qua bộ truy vấn song ngữ ở `report/vlm_newsseek_taxonomy_queries.md` và bộ kiểm thử `tests/test_vietnamese_retrieval.py`.
 
 ---
 

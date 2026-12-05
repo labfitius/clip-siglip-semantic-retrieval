@@ -6,16 +6,29 @@ Thư mục `src/` đóng vai trò như một "Sub-repository" (Module mã nguồ
 
 ```text
 src/
-├── README.md               # Mô tả module mã nguồn này
-├── demo.py                 # Toy script: Chạy thử inference nhanh trên 1 sample
+├── README.md                     # Mô tả module mã nguồn này
+├── demo.py                       # Toy script: Chạy thử inference nhanh trên 1 sample
 ├── models/
-│   ├── clip_wrapper.py     # Lớp bọc (Wrapper) cho OpenAI CLIP model
-│   └── siglip_wrapper.py   # Lớp bọc (Wrapper) cho Google SigLIP model
+│   ├── clip_wrapper.py           # Wrapper cho OpenAI CLIP (HuggingFace Transformers)
+│   └── siglip_wrapper.py         # Wrapper cho Google SigLIP (HuggingFace Transformers)
 ├── datasets/
-│   └── dataset.py          # PyTorch Dataloader đọc file JSON (Karpathy splits MS COCO)
-└── evaluation/
-    ├── metrics.py          # Implement độ đo Recall@1, 5, 10
-    └── benchmark.py        # Kịch bản End-to-End benchmark trên 5000 test images
+│   └── dataset.py                # PyTorch Dataset/DataLoader cho MS COCO Karpathy & NewsSeek
+├── evaluation/
+│   ├── metrics.py                # Độ đo Recall@1/5/10, mR, MRR và Modality Gap
+│   └── benchmark.py              # Kịch bản End-to-End benchmark trên MS COCO & NewsSeek
+├── storage/
+│   └── vector_store.py           # FAISS IndexFlatIP VectorStore & DualModelVectorStore
+├── search_strategies/
+│   ├── fusion.py                 # Reciprocal Rank Fusion (RRF) kết hợp CLIP + SigLIP
+│   ├── temporal_dp.py            # Quy hoạch động đơn điệu thời gian cho chuỗi sự kiện
+│   ├── multi_detail.py           # Truy vấn đa chi tiết (Multi-detail retrieval)
+│   └── similarity_filter.py      # Lọc ngưỡng và lọc trùng lặp tương đồng
+└── video_pipeline/
+    ├── video_processor.py        # Phát hiện phân cảnh (HSV / TransNetV2)
+    ├── keyframe_selection.py     # Chiến lược trích xuất keyframe phân tầng (Tiered/Linear)
+    ├── query_translator.py       # Bộ dịch đa tầng VI -> EN phục vụ truy vấn đa ngôn ngữ
+    ├── comparative_search.py     # Bộ máy tìm kiếm song song CLIP vs SigLIP + 3 chế độ dedup
+    └── video_search.py           # Truy vấn video-level và frame-level
 ```
 
 ## 🚀 Quick Start (Chạy thử Demo)
