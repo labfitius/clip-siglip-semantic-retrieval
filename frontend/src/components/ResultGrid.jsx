@@ -64,6 +64,7 @@ export default function ResultGrid({
   const siglipMetrics = queryBenchmark.siglip || {};
   const agreement = queryBenchmark.agreement || {};
   const dedupMode = results?.dedup_mode || queryBenchmark.dedup_mode || 'none';
+  const activeIndexType = results?.index_type || queryBenchmark.index_type || siglipMetrics.index_type || clipMetrics.index_type || 'FlatIP';
   const showClipCol = strategy === 'dual' || strategy === 'clip';
   const showSiglipCol = strategy === 'dual' || strategy === 'siglip';
 
@@ -231,6 +232,9 @@ export default function ResultGrid({
                 <span className="rounded bg-blue-950/60 border border-blue-700/80 px-2 py-0.5 font-mono text-[10px] font-bold text-blue-300">
                   {formatDedupLabel(dedupMode)}
                 </span>
+                <span className="rounded bg-amber-950/70 border border-amber-600/80 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-300">
+                  FAISS: {activeIndexType}
+                </span>
                 {results.query_profile?.has_relational_cue && (
                   <span className="rounded bg-teal-950/80 border border-teal-600 px-2 py-0.5 font-mono text-[10px] font-bold text-teal-300">
                     Relational / Spatial Cue
@@ -285,7 +289,9 @@ export default function ResultGrid({
                           : `${clipResults.length} items`}
                       </span>
                       <span className="text-[#5c4d3a]">|</span>
-                      <span className="text-blue-400">{clipMetrics.total_latency_ms || 0}ms</span>
+                      <span className="text-amber-300" title="FAISS vector search latency">FAISS {clipMetrics.search_latency_ms ?? 0}ms</span>
+                      <span className="text-[#5c4d3a]">|</span>
+                      <span className="text-blue-400" title="Total encode + search latency">{clipMetrics.total_latency_ms || 0}ms</span>
                     </div>
                   </div>
 
@@ -322,7 +328,9 @@ export default function ResultGrid({
                           : `${siglipResults.length} items`}
                       </span>
                       <span className="text-[#5c4d3a]">|</span>
-                      <span className="text-emerald-400">{siglipMetrics.total_latency_ms || 0}ms</span>
+                      <span className="text-amber-300" title="FAISS vector search latency">FAISS {siglipMetrics.search_latency_ms ?? 0}ms</span>
+                      <span className="text-[#5c4d3a]">|</span>
+                      <span className="text-emerald-400" title="Total encode + search latency">{siglipMetrics.total_latency_ms || 0}ms</span>
                     </div>
                   </div>
 

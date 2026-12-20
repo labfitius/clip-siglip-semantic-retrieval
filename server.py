@@ -13,7 +13,7 @@ import sys
 import time
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import FastAPI, HTTPException, Query, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
@@ -26,7 +26,12 @@ ROOT_DIR = Path(__file__).resolve().parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from src.storage.vector_store import VectorStore, DualModelVectorStore
+from src.storage.vector_store import (
+    VectorStore,
+    DualModelVectorStore,
+    SUPPORTED_INDEX_TYPES,
+    normalize_index_type,
+)
 from src.video_pipeline.comparative_search import ComparativeSearchEngine, SUPPORTED_DEDUP_MODES
 
 app = FastAPI(
@@ -61,14 +66,81 @@ if frontend_dist.exists():
         return FileResponse(frontend_dist / "index.html")
 
 # Engine and Cached Stores
+DEFAULT_INDEX_ENV = os.environ.get("FAISS_INDEX_TYPE", "auto").strip()
+AUTO_INDEX_PRIORITY: Tuple[str, ...] = ("HNSW_IP", "IVFFlat_IP", "FlatIP", "FlatL2")
+
 search_engine = ComparativeSearchEngine()
-loaded_stores: Dict[str, DualModelVectorStore] = {}
+loaded_stores: Dict[Tuple[str, str], DualModelVectorStore] = {}
+loaded_metadata_cache: Dict[Tuple[str, str], Dict[str, Any]] = {}
 
 
-def get_dataset_stores(dataset_key: str) -> Optional[DualModelVectorStore]:
-    """Loads and caches the dual vector stores for the given dataset."""
-    if dataset_key in loaded_stores:
-        return loaded_stores[dataset_key]
+def get_available_indexes(dataset_key: str) -> List[str]:
+    """Returns all FAISS index types available on disk for the given dataset."""
+    storage_root = ROOT_DIR / "storage" / dataset_key
+    clip_dir = storage_root / "clip"
+    siglip_dir = storage_root / "siglip"
+
+    clip_avail = VectorStore.discover_available_indexes(clip_dir) if clip_dir.exists() else []
+    siglip_avail = VectorStore.discover_available_indexes(siglip_dir) if siglip_dir.exists() else []
+
+    if clip_avail and siglip_avail:
+        common = [t for t in clip_avail if t in siglip_avail]
+        return common if common else clip_avail
+    return clip_avail or siglip_avail
+
+
+def resolve_dataset_index_type(
+    dataset_key: str,
+    requested_index_type: Optional[str] = None,
+) -> str:
+    """Resolves 'auto' or user-specified index type/alias to a canonical index_type."""
+    available = get_available_indexes(dataset_key)
+    raw = (requested_index_type if requested_index_type is not None else DEFAULT_INDEX_ENV) or "auto"
+    raw_clean = raw.strip()
+
+    if raw_clean.lower() == "auto":
+        for candidate in AUTO_INDEX_PRIORITY:
+            if candidate in available:
+                return candidate
+        return available[0] if available else "FlatIP"
+
+    try:
+        canonical = normalize_index_type(raw_clean)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    if available and canonical not in available:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Index type '{canonical}' is not built for dataset '{dataset_key}'. "
+                f"Available indexes: {available}. "
+                f"Build ANN indexes using: python scripts/build_ann_index.py --dataset {dataset_key}"
+            ),
+        )
+    return canonical
+
+
+def _get_shared_metadata(dataset_key: str, model_name: str, model_dir: Path) -> Optional[Dict[str, Any]]:
+    cache_key = (dataset_key, model_name)
+    if cache_key in loaded_metadata_cache:
+        return loaded_metadata_cache[cache_key]
+    if not (model_dir / "metadata.json").exists():
+        return None
+    meta = VectorStore.load_metadata(model_dir)
+    loaded_metadata_cache[cache_key] = meta
+    return meta
+
+
+def get_dataset_stores(
+    dataset_key: str,
+    index_type: Optional[str] = None,
+) -> Optional[DualModelVectorStore]:
+    """Loads and caches the dual vector stores for the given dataset and index_type."""
+    resolved_type = resolve_dataset_index_type(dataset_key, index_type)
+    cache_key = (dataset_key, resolved_type)
+    if cache_key in loaded_stores:
+        return loaded_stores[cache_key]
 
     storage_root = ROOT_DIR / "storage" / dataset_key
     clip_dir = storage_root / "clip"
@@ -77,24 +149,42 @@ def get_dataset_stores(dataset_key: str) -> Optional[DualModelVectorStore]:
     clip_store = None
     siglip_store = None
 
-    if (clip_dir / "index.faiss").exists() and (clip_dir / "metadata.json").exists():
+    if (clip_dir / "metadata.json").exists():
         try:
-            clip_store = VectorStore.load_db(clip_dir)
+            clip_meta = _get_shared_metadata(dataset_key, "clip", clip_dir)
+            clip_store = VectorStore.load_db(clip_dir, index_type=resolved_type, shared_metadata=clip_meta)
         except Exception as e:
-            print(f"[API] Error loading CLIP store for {dataset_key}: {e}")
+            print(f"[API] Error loading CLIP ({resolved_type}) store for {dataset_key}: {e}")
 
-    if (siglip_dir / "index.faiss").exists() and (siglip_dir / "metadata.json").exists():
+    if (siglip_dir / "metadata.json").exists():
         try:
-            siglip_store = VectorStore.load_db(siglip_dir)
+            siglip_meta = _get_shared_metadata(dataset_key, "siglip", siglip_dir)
+            siglip_store = VectorStore.load_db(siglip_dir, index_type=resolved_type, shared_metadata=siglip_meta)
         except Exception as e:
-            print(f"[API] Error loading SigLIP store for {dataset_key}: {e}")
+            print(f"[API] Error loading SigLIP ({resolved_type}) store for {dataset_key}: {e}")
 
     if clip_store is not None or siglip_store is not None:
         store = DualModelVectorStore(clip_store=clip_store, siglip_store=siglip_store)
-        loaded_stores[dataset_key] = store
+        loaded_stores[cache_key] = store
         return store
 
     return None
+
+
+def _build_search_params(
+    ef_search: Optional[int] = None,
+    nprobe: Optional[int] = None,
+) -> Optional[Dict[str, Any]]:
+    params: Dict[str, Any] = {}
+    if ef_search is not None:
+        if ef_search < 1:
+            raise HTTPException(status_code=400, detail="ef_search must be >= 1.")
+        params["ef_search"] = ef_search
+    if nprobe is not None:
+        if nprobe < 1:
+            raise HTTPException(status_code=400, detail="nprobe must be >= 1.")
+        params["nprobe"] = nprobe
+    return params or None
 
 
 class SearchRequest(BaseModel):
@@ -105,13 +195,22 @@ class SearchRequest(BaseModel):
     dedup_mode: Optional[str] = None
     min_time_gap_sec: float = 5.0
     auto_translate: bool = True
+    index_type: Optional[str] = None
+    ef_search: Optional[int] = None
+    nprobe: Optional[int] = None
 
 
 @app.get("/api/status")
 def get_status() -> Dict[str, Any]:
-    """Returns vector store status and device info."""
-    coco_store = get_dataset_stores("coco")
-    newsseek_store = get_dataset_stores("newsseek")
+    """Returns vector store status, available FAISS index variants, and device info."""
+    coco_avail = get_available_indexes("coco")
+    ns_avail = get_available_indexes("newsseek")
+
+    coco_default = resolve_dataset_index_type("coco", "auto") if coco_avail else None
+    ns_default = resolve_dataset_index_type("newsseek", "auto") if ns_avail else None
+
+    coco_store = get_dataset_stores("coco") if coco_avail else None
+    newsseek_store = get_dataset_stores("newsseek") if ns_avail else None
 
     ns_frames = (
         newsseek_store.clip.count
@@ -122,18 +221,23 @@ def get_status() -> Dict[str, Any]:
     return {
         "device": search_engine.device,
         "device_name": "CUDA GPU" if search_engine.device == "cuda" else "CPU",
+        "supported_indexes": list(SUPPORTED_INDEX_TYPES),
         "datasets": {
             "coco": {
                 "name": "MS COCO Karpathy Test 5K",
                 "ready": coco_store is not None and (coco_store.clip is not None or coco_store.siglip is not None),
                 "clip_vectors": coco_store.clip.count if coco_store and coco_store.clip else 0,
                 "siglip_vectors": coco_store.siglip.count if coco_store and coco_store.siglip else 0,
+                "available_indexes": coco_avail,
+                "default_index": coco_default,
             },
             "newsseek": {
                 "name": f"NewsSeek Video Keyframes (698 Videos / {ns_frames:,} Frames)",
                 "ready": newsseek_store is not None and (newsseek_store.clip is not None or newsseek_store.siglip is not None),
                 "clip_vectors": newsseek_store.clip.count if newsseek_store and newsseek_store.clip else 0,
                 "siglip_vectors": newsseek_store.siglip.count if newsseek_store and newsseek_store.siglip else 0,
+                "available_indexes": ns_avail,
+                "default_index": ns_default,
             },
         },
     }
@@ -189,12 +293,13 @@ def get_taxonomy_queries() -> Dict[str, Any]:
 
 @app.post("/api/search")
 def search(req: SearchRequest) -> Dict[str, Any]:
-    """Executes parallel search and calculates live query benchmark metrics."""
+    """Executes comparative search with selectable FAISS index (FlatIP, HNSW_IP, IVFFlat_IP)."""
     q = req.query.strip()
     if not q:
         raise HTTPException(status_code=400, detail="Query cannot be empty.")
 
-    store = get_dataset_stores(req.dataset)
+    search_params = _build_search_params(ef_search=req.ef_search, nprobe=req.nprobe)
+    store = get_dataset_stores(req.dataset, index_type=req.index_type)
     if not store:
         raise HTTPException(
             status_code=503,
@@ -218,13 +323,15 @@ def search(req: SearchRequest) -> Dict[str, Any]:
             detail=f"Invalid dedup_mode '{resolved_dedup}'. Supported: {list(SUPPORTED_DEDUP_MODES)}",
         )
 
-    search_engine.set_stores(store.clip, store.siglip)
     results = search_engine.search_text(
         query_text=q,
         k=req.k,
         min_time_gap_sec=req.min_time_gap_sec,
         auto_translate=req.auto_translate,
         dedup_mode=resolved_dedup,
+        search_params=search_params,
+        clip_store=store.clip,
+        siglip_store=store.siglip,
     )
     results["dataset"] = req.dataset
     return results
@@ -236,6 +343,9 @@ async def search_image(
     dataset: str = Form("coco"),
     k: int = Form(6),
     dedup_mode: str = Form("video_max_pool"),
+    index_type: Optional[str] = Form(None),
+    ef_search: Optional[int] = Form(None),
+    nprobe: Optional[int] = Form(None),
 ) -> Dict[str, Any]:
     """Reverse image search across visual collections."""
     if dedup_mode not in SUPPORTED_DEDUP_MODES:
@@ -244,7 +354,8 @@ async def search_image(
             detail=f"Invalid dedup_mode '{dedup_mode}'. Supported: {list(SUPPORTED_DEDUP_MODES)}",
         )
 
-    store = get_dataset_stores(dataset)
+    search_params = _build_search_params(ef_search=ef_search, nprobe=nprobe)
+    store = get_dataset_stores(dataset, index_type=index_type)
     if not store:
         raise HTTPException(status_code=503, detail=f"Vector store for '{dataset}' not ready.")
 
@@ -254,10 +365,37 @@ async def search_image(
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Invalid image format: {e}")
 
-    search_engine.set_stores(store.clip, store.siglip)
-    results = search_engine.search_image(pil_img, k=k, dedup_mode=dedup_mode)
+    results = search_engine.search_image(
+        pil_img,
+        k=k,
+        dedup_mode=dedup_mode,
+        search_params=search_params,
+        clip_store=store.clip,
+        siglip_store=store.siglip,
+    )
     results["dataset"] = dataset
     return results
+
+
+@app.get("/api/index-benchmark")
+def get_index_benchmark(dataset: str = "newsseek") -> Dict[str, Any]:
+    """Returns saved ANN vs Exact FAISS index benchmark metrics for the dataset."""
+    bm_path = ROOT_DIR / "storage" / dataset / "ann_index_benchmark.json"
+    if not bm_path.exists():
+        return {
+            "ready": False,
+            "dataset": dataset,
+            "available_indexes": get_available_indexes(dataset),
+            "message": f"Run scripts/build_ann_index.py --dataset {dataset} to generate ANN benchmark metrics.",
+        }
+    try:
+        with open(bm_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        data["ready"] = True
+        data["available_indexes"] = get_available_indexes(dataset)
+        return data
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error reading ANN benchmark report: {e}")
 
 
 @app.get("/api/benchmark")

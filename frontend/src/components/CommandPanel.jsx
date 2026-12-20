@@ -18,6 +18,9 @@ export default function CommandPanel({
   setAutoTranslate,
   dedupMode = 'video_max_pool',
   setDedupMode,
+  indexType = 'auto',
+  setIndexType,
+  availableIndexes = ['FlatIP'],
   loading,
   onSearch,
   onImageSearch,
@@ -168,6 +171,30 @@ export default function CommandPanel({
                     <option value="video_max_pool">Video Max-Pooling (1 frame đỉnh / video — Chuẩn Benchmark)</option>
                     <option value="temporal_nms">Temporal NMS (Lọc trùng cảnh ≥ 5s — KIS / Temporal)</option>
                     <option value="none">Raw Keyframes (Không lọc — FAISS thuần)</option>
+                  </select>
+                </div>
+              )}
+
+              {/* FAISS Vector Index Selector */}
+              {typeof setIndexType === 'function' && (
+                <div className="flex flex-col gap-1.5">
+                  <label className="flex items-center gap-1.5 text-xs font-bold font-mono text-[#a69580]">
+                    <Database size={13} className="text-[#f59e0b]" />
+                    <span>FAISS VECTOR INDEX</span>
+                  </label>
+                  <select
+                    value={indexType}
+                    onChange={(e) => setIndexType(e.target.value)}
+                    className="retro-input bg-[#211a14] border-2 border-[#5c4d3a] text-xs font-mono font-medium focus:border-[#f59e0b] text-[#ece1cd]"
+                  >
+                    <option value="auto">Auto (Ưu tiên ANN nhanh nhất: HNSW → IVF → Flat)</option>
+                    {availableIndexes.includes('HNSW_IP') && (
+                      <option value="HNSW_IP">HNSW_IP (ANN Graph — Nhanh nhất, Recall ~99%)</option>
+                    )}
+                    {availableIndexes.includes('IVFFlat_IP') && (
+                      <option value="IVFFlat_IP">IVFFlat_IP (ANN Clusters — Nhanh, RAM gọn)</option>
+                    )}
+                    <option value="FlatIP">FlatIP (Exact Brute-Force — Ground Truth)</option>
                   </select>
                 </div>
               )}

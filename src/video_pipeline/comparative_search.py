@@ -120,12 +120,17 @@ class ComparativeSearchEngine:
         k: int,
         dedup_mode: str,
         min_time_gap_sec: float = 5.0,
-    ) -> Tuple[List[Dict[str, Any]], float]:
-        """Executes FAISS search with adaptive candidate expansion for video/temporal deduplication."""
+        search_params: Optional[Dict[str, Any]] = None,
+    ) -> Tuple[List[Dict[str, Any]], float, int]:
+        """Executes FAISS search with adaptive candidate expansion for video/temporal deduplication.
+
+        Returns:
+            (results, total_search_ms, final_fetch_k)
+        """
         if dedup_mode == "none":
             t0 = time.perf_counter()
-            items = store.search_with_metadata(query_vec, k=k)
-            return items[:k], (time.perf_counter() - t0) * 1000.0
+            items = store.search_with_metadata(query_vec, k=k, search_params=search_params)
+            return items[:k], (time.perf_counter() - t0) * 1000.0, min(k, store.count)
 
         total_items = store.count
         max_fetch = min(total_items, 10000)
@@ -136,9 +141,11 @@ class ComparativeSearchEngine:
 
         total_search_ms = 0.0
         filtered: List[Dict[str, Any]] = []
+        last_fetch_k = fetch_k
         while True:
+            last_fetch_k = fetch_k
             t0 = time.perf_counter()
-            raw_items = store.search_with_metadata(query_vec, k=fetch_k)
+            raw_items = store.search_with_metadata(query_vec, k=fetch_k, search_params=search_params)
             total_search_ms += (time.perf_counter() - t0) * 1000.0
 
             if dedup_mode == "video_max_pool":
@@ -150,7 +157,7 @@ class ComparativeSearchEngine:
                 break
             fetch_k = min(max_fetch, fetch_k * 4)
 
-        return filtered[:k], total_search_ms
+        return filtered[:k], total_search_ms, last_fetch_k
 
     def search_text(
         self,
@@ -160,6 +167,9 @@ class ComparativeSearchEngine:
         min_time_gap_sec: float = 5.0,
         auto_translate: bool = True,
         dedup_mode: Optional[str] = None,
+        search_params: Optional[Dict[str, Any]] = None,
+        clip_store: Optional[VectorStore] = None,
+        siglip_store: Optional[VectorStore] = None,
     ) -> Dict[str, Any]:
         """Canonical semantic retrieval comparing CLIP and SigLIP on the exact same query.
 
@@ -174,10 +184,16 @@ class ComparativeSearchEngine:
                 - 'video_max_pool': 1 peak-scoring keyframe per distinct video.
                 - 'temporal_nms': keep multiple scenes per video separated by >= min_time_gap_sec.
                 - 'none': raw frame-level FAISS top-K without deduplication.
+            search_params: Optional runtime ANN search overrides (e.g. {'ef_search': 128} or {'nprobe': 32}).
+            clip_store: Optional per-request CLIP store override (avoids mutating shared engine state).
+            siglip_store: Optional per-request SigLIP store override (avoids mutating shared engine state).
         """
         query_text = query_text.strip()
         if not query_text:
             raise ValueError("Query text cannot be empty.")
+
+        active_clip_store = clip_store if clip_store is not None else self.clip_store
+        active_siglip_store = siglip_store if siglip_store is not None else self.siglip_store
 
         resolved_dedup = self._resolve_dedup_mode(dedup_mode, filter_duplicates)
         query_profile = profile_query(query_text)
@@ -202,18 +218,19 @@ class ComparativeSearchEngine:
         # 1. CLIP Retrieval (512D)
         clip_res = []
         clip_metrics = {}
-        if self.clip_store is not None and self.clip_store.count > 0:
+        if active_clip_store is not None and active_clip_store.count > 0:
             t0 = time.perf_counter()
             with torch.no_grad():
                 clip_feat = self.clip_model.get_text_embeddings([effective_query]).cpu().numpy()
             t_enc = (time.perf_counter() - t0) * 1000.0
 
-            clip_res, t_search = self._search_store_with_dedup(
-                self.clip_store,
+            clip_res, t_search, clip_fetch_k = self._search_store_with_dedup(
+                active_clip_store,
                 clip_feat[0],
                 k=k,
                 dedup_mode=resolved_dedup,
                 min_time_gap_sec=min_time_gap_sec,
+                search_params=search_params,
             )
 
             scores = [r["score"] for r in clip_res]
@@ -221,6 +238,9 @@ class ComparativeSearchEngine:
             top_rest = np.mean(scores[1:5]) if len(scores) > 1 else top1
 
             clip_metrics = {
+                "index_type": active_clip_store.index_type,
+                "search_params": active_clip_store.get_effective_search_params(k=clip_fetch_k, search_params=search_params),
+                "fetch_k": clip_fetch_k,
                 "encode_latency_ms": round(t_enc, 2),
                 "search_latency_ms": round(t_search, 2),
                 "total_latency_ms": round(t_enc + t_search, 2),
@@ -232,18 +252,19 @@ class ComparativeSearchEngine:
         # 2. SigLIP Retrieval (768D)
         siglip_res = []
         siglip_metrics = {}
-        if self.siglip_store is not None and self.siglip_store.count > 0:
+        if active_siglip_store is not None and active_siglip_store.count > 0:
             t0 = time.perf_counter()
             with torch.no_grad():
                 siglip_feat = self.siglip_model.get_text_embeddings([effective_query]).cpu().numpy()
             t_enc = (time.perf_counter() - t0) * 1000.0
 
-            siglip_res, t_search = self._search_store_with_dedup(
-                self.siglip_store,
+            siglip_res, t_search, siglip_fetch_k = self._search_store_with_dedup(
+                active_siglip_store,
                 siglip_feat[0],
                 k=k,
                 dedup_mode=resolved_dedup,
                 min_time_gap_sec=min_time_gap_sec,
+                search_params=search_params,
             )
 
             scores = [r["score"] for r in siglip_res]
@@ -251,6 +272,9 @@ class ComparativeSearchEngine:
             top_rest = np.mean(scores[1:5]) if len(scores) > 1 else top1
 
             siglip_metrics = {
+                "index_type": active_siglip_store.index_type,
+                "search_params": active_siglip_store.get_effective_search_params(k=siglip_fetch_k, search_params=search_params),
+                "fetch_k": siglip_fetch_k,
                 "encode_latency_ms": round(t_enc, 2),
                 "search_latency_ms": round(t_search, 2),
                 "total_latency_ms": round(t_enc + t_search, 2),
@@ -265,12 +289,19 @@ class ComparativeSearchEngine:
         # 4. Grouped View
         video_groups = self._aggregate_video_groups(siglip_res if siglip_res else clip_res)
 
+        active_index_type = (
+            active_siglip_store.index_type
+            if active_siglip_store is not None
+            else (active_clip_store.index_type if active_clip_store is not None else "FlatIP")
+        )
+
         return {
             "query": query_text,
             "effective_query": effective_query,
             "translation": translation_info,
             "dedup_mode": resolved_dedup,
             "min_time_gap_sec": min_time_gap_sec,
+            "index_type": active_index_type,
             "query_type": "text",
             "query_profile": query_profile,
             "k": k,
@@ -284,6 +315,7 @@ class ComparativeSearchEngine:
                 "query_profile": query_profile,
                 "translation": translation_info,
                 "dedup_mode": resolved_dedup,
+                "index_type": active_index_type,
             },
         }
 
@@ -293,31 +325,41 @@ class ComparativeSearchEngine:
         k: int = 10,
         dedup_mode: str = "video_max_pool",
         min_time_gap_sec: float = 5.0,
+        search_params: Optional[Dict[str, Any]] = None,
+        clip_store: Optional[VectorStore] = None,
+        siglip_store: Optional[VectorStore] = None,
     ) -> Dict[str, Any]:
         """Canonical visual-to-visual search for reverse image retrieval."""
         if not isinstance(query_image, Image.Image):
             raise TypeError("query_image must be a PIL Image instance.")
 
+        active_clip_store = clip_store if clip_store is not None else self.clip_store
+        active_siglip_store = siglip_store if siglip_store is not None else self.siglip_store
+
         resolved_dedup = self._resolve_dedup_mode(dedup_mode, filter_duplicates=False)
 
         clip_res = []
         clip_metrics = {}
-        if self.clip_store is not None and self.clip_store.count > 0:
+        if active_clip_store is not None and active_clip_store.count > 0:
             t0 = time.perf_counter()
             with torch.no_grad():
                 clip_feat = self.clip_model.get_image_embeddings([query_image]).cpu().numpy()
             t_enc = (time.perf_counter() - t0) * 1000.0
 
-            clip_res, t_search = self._search_store_with_dedup(
-                self.clip_store,
+            clip_res, t_search, clip_fetch_k = self._search_store_with_dedup(
+                active_clip_store,
                 clip_feat[0],
                 k=k,
                 dedup_mode=resolved_dedup,
                 min_time_gap_sec=min_time_gap_sec,
+                search_params=search_params,
             )
 
             scores = [r["score"] for r in clip_res]
             clip_metrics = {
+                "index_type": active_clip_store.index_type,
+                "search_params": active_clip_store.get_effective_search_params(k=clip_fetch_k, search_params=search_params),
+                "fetch_k": clip_fetch_k,
                 "encode_latency_ms": round(t_enc, 2),
                 "search_latency_ms": round(t_search, 2),
                 "total_latency_ms": round(t_enc + t_search, 2),
@@ -326,22 +368,26 @@ class ComparativeSearchEngine:
 
         siglip_res = []
         siglip_metrics = {}
-        if self.siglip_store is not None and self.siglip_store.count > 0:
+        if active_siglip_store is not None and active_siglip_store.count > 0:
             t0 = time.perf_counter()
             with torch.no_grad():
                 siglip_feat = self.siglip_model.get_image_embeddings([query_image]).cpu().numpy()
             t_enc = (time.perf_counter() - t0) * 1000.0
 
-            siglip_res, t_search = self._search_store_with_dedup(
-                self.siglip_store,
+            siglip_res, t_search, siglip_fetch_k = self._search_store_with_dedup(
+                active_siglip_store,
                 siglip_feat[0],
                 k=k,
                 dedup_mode=resolved_dedup,
                 min_time_gap_sec=min_time_gap_sec,
+                search_params=search_params,
             )
 
             scores = [r["score"] for r in siglip_res]
             siglip_metrics = {
+                "index_type": active_siglip_store.index_type,
+                "search_params": active_siglip_store.get_effective_search_params(k=siglip_fetch_k, search_params=search_params),
+                "fetch_k": siglip_fetch_k,
                 "encode_latency_ms": round(t_enc, 2),
                 "search_latency_ms": round(t_search, 2),
                 "total_latency_ms": round(t_enc + t_search, 2),
@@ -351,10 +397,17 @@ class ComparativeSearchEngine:
         agreement = self._compute_agreement(clip_res, siglip_res, k=k, dedup_mode=resolved_dedup)
         video_groups = self._aggregate_video_groups(siglip_res if siglip_res else clip_res)
 
+        active_index_type = (
+            active_siglip_store.index_type
+            if active_siglip_store is not None
+            else (active_clip_store.index_type if active_clip_store is not None else "FlatIP")
+        )
+
         return {
             "query": "[Uploaded Image]",
             "query_type": "image",
             "dedup_mode": resolved_dedup,
+            "index_type": active_index_type,
             "k": k,
             "clip_results": clip_res,
             "siglip_results": siglip_res,
@@ -364,6 +417,7 @@ class ComparativeSearchEngine:
                 "siglip": siglip_metrics,
                 "agreement": agreement,
                 "dedup_mode": resolved_dedup,
+                "index_type": active_index_type,
             },
         }
 

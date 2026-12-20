@@ -15,6 +15,7 @@ export default function App() {
   const [topK, setTopK] = useState(12);
   const [autoTranslate, setAutoTranslate] = useState(true);
   const [dedupMode, setDedupMode] = useState('video_max_pool');
+  const [indexType, setIndexType] = useState('auto');
   const [viewMode, setViewMode] = useState('dual');
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -101,6 +102,7 @@ export default function App() {
           k: topK,
           auto_translate: autoTranslate,
           dedup_mode: dedupMode,
+          index_type: indexType,
         }),
       });
       if (!res.ok) {
@@ -128,6 +130,7 @@ export default function App() {
     formData.append('dataset', dataset);
     formData.append('k', topK);
     formData.append('dedup_mode', dedupMode);
+    formData.append('index_type', indexType);
 
     try {
       const res = await fetch('/api/search-image', {
@@ -233,6 +236,9 @@ export default function App() {
           setAutoTranslate={setAutoTranslate}
           dedupMode={dedupMode}
           setDedupMode={setDedupMode}
+          indexType={indexType}
+          setIndexType={setIndexType}
+          availableIndexes={statusData?.datasets?.[dataset]?.available_indexes || ['FlatIP']}
           loading={loading}
           onSearch={handleSearch}
           onImageSearch={handleImageSearch}
